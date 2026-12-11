@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wallet</string>
+    <string name="widget_description">Net balance, Bank/Cash split, and quick add shortcut</string>
+    <string name="shortcut_add_expense">Add Expense</string>
+    <string name="shortcut_add_income">Add Income</string>
+    <string name="shortcut_transfer">Transfer Funds</string>
+</resources>

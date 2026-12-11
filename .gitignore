@@ -41,3 +41,12 @@ node_modules/
 
 # Air live-reload output
 tmp/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.p12
+*.pass
+

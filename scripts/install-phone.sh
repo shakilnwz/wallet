@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if [ ! -f "wallet.apk" ]; then
-    ./scripts/build-android.sh
+APK="${1:-wallet.apk}"
+if [ ! -f "$APK" ]; then
+    ./scripts/build-android.sh "$APK"
 fi
 
-echo "Installing wallet.apk on connected device via adb..."
-adb install -r wallet.apk
+echo "Installing $APK on connected device via adb..."
+adb install -r "$APK"
 echo "✓ Installed successfully! Launching app..."
-adb shell monkey -p com.shakilnwz.wallet -c android.intent.category.LAUNCHER 1
+adb shell am start -n com.shakilnwz.wallet/.MainActivity

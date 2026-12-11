@@ -1,38 +1,13 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-# Ensure we run from repository root
 cd "$(dirname "$0")/.."
+ROOT_DIR="$(pwd)"
 
-echo "==> Building Wallet Android APK using gogio..."
-
-# Locate gogio tool (project-local bin or environment)
-GOGIO_BIN=""
-if [ -x "./bin/gogio" ]; then
-    GOGIO_BIN="./bin/gogio"
-elif command -v gogio >/dev/null 2>&1; then
-    GOGIO_BIN="gogio"
-elif [ -n "$(go env GOBIN 2>/dev/null)" ] && [ -x "$(go env GOBIN)/gogio" ]; then
-    GOGIO_BIN="$(go env GOBIN)/gogio"
-elif [ -n "$(go env GOPATH 2>/dev/null)" ] && [ -x "$(go env GOPATH)/bin/gogio" ]; then
-    GOGIO_BIN="$(go env GOPATH)/bin/gogio"
-elif [ -x "$HOME/go/bin/gogio" ]; then
-    GOGIO_BIN="$HOME/go/bin/gogio"
-fi
-
-if [ -z "$GOGIO_BIN" ]; then
-    echo "Error: 'gogio' tool not found."
-    echo "Please install gogio either project-locally:"
-    echo "  mkdir -p bin && GOBIN=\$(pwd)/bin go install gioui.org/cmd/gogio@latest"
-    echo "or globally:"
-    echo "  go install gioui.org/cmd/gogio@latest"
-    exit 1
-fi
-
-echo "Using gogio: $GOGIO_BIN"
+echo "==> Building Wallet Android APK (Kotlin + Jetpack Compose)..."
 
 # Detect ANDROID_HOME if not set
-if [ -z "$ANDROID_HOME" ]; then
+if [ -z "${ANDROID_HOME:-}" ]; then
     if [ -d "$HOME/Android/Sdk" ]; then
         export ANDROID_HOME="$HOME/Android/Sdk"
     elif [ -d "/opt/android-sdk" ]; then
@@ -42,45 +17,55 @@ if [ -z "$ANDROID_HOME" ]; then
     fi
 fi
 
-if [ -z "$ANDROID_HOME" ]; then
+if [ -z "${ANDROID_HOME:-}" ]; then
     echo "Error: ANDROID_HOME environment variable is not set."
-    echo "Please install the Android SDK and export ANDROID_HOME, for example:"
-    echo "  export ANDROID_HOME=\$HOME/Android/Sdk"
     exit 1
 fi
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
-echo "Using ANDROID_HOME: $ANDROID_HOME"
+# Prefer JDK 21 from mise when available (AGP 8.7 requires JDK 17-21)
+if [ -z "${JAVA_HOME:-}" ] && command -v mise >/dev/null 2>&1; then
+    MISE_JDK21="$(mise where java@temurin-21 2>/dev/null || true)"
+    if [ -n "$MISE_JDK21" ] && [ -d "$MISE_JDK21" ]; then
+        export JAVA_HOME="$MISE_JDK21"
+    fi
+fi
+
+# Ensure android/local.properties points to ANDROID_HOME
+if [ ! -f "$ROOT_DIR/android/local.properties" ]; then
+    printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$ROOT_DIR/android/local.properties"
+fi
 
 OUT="${1:-wallet.apk}"
 
-# Version from the latest tag: v1.2.3 -> 1.2.3, versionCode 10203 (matches CI).
-TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+# Version from the latest tag: v1.2.3 -> 1.2.3, versionCode 10203.
+# Legacy Gio tags (v0.x.y) floor to 1.0.0 (10000) so the Kotlin rewrite always upgrades cleanly.
+TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v1.0.0)"
 VERSION="${TAG#v}"
 IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+MAJOR="${MAJOR:-1}"; MINOR="${MINOR:-0}"; PATCH="${PATCH:-0}"
 CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
-
-# Sign with the release key when available so local builds install over
-# GitHub releases (and vice versa). Override with WALLET_KEYSTORE/_PASS_FILE.
-KEYSTORE="${WALLET_KEYSTORE:-$HOME/.local/share/wallet-signing/wallet-release.p12}"
-PASS_FILE="${WALLET_KEYSTORE_PASS_FILE:-$HOME/.local/share/wallet-signing/wallet-release.pass}"
-SIGN_ARGS=()
-if [ -f "$KEYSTORE" ] && [ -f "$PASS_FILE" ]; then
-    echo "Signing with release key: $KEYSTORE"
-    SIGN_ARGS=(-signkey "$KEYSTORE" -signpass "$(cat "$PASS_FILE")")
-else
-    echo "Warning: release keystore not found; using a debug key. This APK won't install over release builds."
+if [ "$CODE" -lt 10000 ]; then
+    VERSION="1.0.0"
+    CODE=10000
 fi
 
-# Build APK for arm64 (Android 64-bit phones)
-"$GOGIO_BIN" -target android \
-    -arch arm64 \
-    -appid com.shakilnwz.wallet \
-    -version "$VERSION.$CODE" \
-    -minsdk 24 \
-    -targetsdk 34 \
-    "${SIGN_ARGS[@]}" \
-    -o "$OUT" \
-    ./cmd/wallet
+export WALLET_KEYSTORE="${WALLET_KEYSTORE:-$HOME/.local/share/wallet-signing/wallet-release.p12}"
+export WALLET_KEYSTORE_PASS_FILE="${WALLET_KEYSTORE_PASS_FILE:-$HOME/.local/share/wallet-signing/wallet-release.pass}"
+if [ -f "$WALLET_KEYSTORE" ] && { [ -n "${WALLET_KEYSTORE_PASS:-}" ] || [ -n "${WALLET_KEYSTORE_PASSWORD:-}" ] || [ -f "$WALLET_KEYSTORE_PASS_FILE" ]; }; then
+    echo "Signing release APK with keystore: $WALLET_KEYSTORE"
+else
+    echo "Warning: release keystore not found; release APK will use debug signing."
+fi
 
-echo "✓ Successfully built $OUT ($VERSION, versionCode $CODE)"
+(
+    cd "$ROOT_DIR/android"
+    ./gradlew :app:assembleRelease \
+        "-PwalletVersionName=$VERSION" \
+        "-PwalletVersionCode=$CODE"
+)
+
+APK_PATH="$ROOT_DIR/android/app/build/outputs/apk/release/app-release.apk"
+cp "$APK_PATH" "$OUT"
+echo "✓ Built $OUT ($VERSION, versionCode $CODE)"
 ls -lh "$OUT"
