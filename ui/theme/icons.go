@@ -31,6 +31,15 @@ var (
 	IconInsights     = mustIcon(icons.ActionAssessment)
 	IconSync         = mustIcon(icons.NotificationSync)
 	IconSettings     = mustIcon(icons.ActionSettings)
+	IconSearch       = mustIcon(icons.ActionSearch)
+	IconCheck        = mustIcon(icons.NavigationCheck)
+	IconCheckCircle  = mustIcon(icons.ActionCheckCircle)
+	IconCopy         = mustIcon(icons.ContentContentCopy)
+	IconDownload     = mustIcon(icons.FileFileDownload)
+	IconClear        = mustIcon(icons.ContentClear)
+	IconFilter       = mustIcon(icons.ContentFilterList)
+	IconTrendingUp   = mustIcon(icons.ActionTrendingUp)
+	IconTrendingDown = mustIcon(icons.ActionTrendingDown)
 )
 
 func LayoutIcon(gtx layout.Context, ic *widget.Icon, col color.NRGBA, size unit.Dp) layout.Dimensions {

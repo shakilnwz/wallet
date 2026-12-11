@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/csv"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shakilnwz/wallet/core/models"
@@ -270,5 +272,76 @@ func TestRecentCategoriesByType(t *testing.T) {
 	inc, _ := d.GetRecentCategories(models.TypeIncome)
 	if len(inc) != 1 || inc[0] != "Salary" {
 		t.Errorf("income categories = %v, want [Salary]", inc)
+	}
+}
+
+func TestMetaGetSet(t *testing.T) {
+	d := openTestDB(t, "meta.db")
+
+	got, err := d.GetMeta("missing")
+	if err != nil || got != "" {
+		t.Fatalf("missing GetMeta = %q, %v; want empty, nil", got, err)
+	}
+	if err := d.SetMeta("last_peer_addr", "192.168.1.50:8080"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.GetMeta("last_peer_addr"); err != nil || got != "192.168.1.50:8080" {
+		t.Fatalf("GetMeta = %q, %v; want 192.168.1.50:8080", got, err)
+	}
+	if err := d.SetMeta("last_peer_addr", "10.0.0.2:8080"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.GetMeta("last_peer_addr"); err != nil || got != "10.0.0.2:8080" {
+		t.Fatalf("updated GetMeta = %q, %v; want 10.0.0.2:8080", got, err)
+	}
+}
+
+func TestMonthlySummaryIncludesIncomeCategories(t *testing.T) {
+	d := openTestDB(t, "inc_cats.db")
+	addTx(t, d, "2026-10-01", models.TypeIncome, "Salary", 3000_00, models.AccountBank)
+	addTx(t, d, "2026-10-05", models.TypeIncome, "Freelance", 1000_00, models.AccountBank)
+	addTx(t, d, "2026-10-06", models.TypeExpense, "Food", 500_00, models.AccountCash)
+
+	m, err := d.GetMonthlySummary("2026-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.IncomeCategories) != 2 || m.IncomeCategories[0].Category != "Salary" || m.IncomeCategories[0].Percentage != 75.0 {
+		t.Fatalf("IncomeCategories = %+v", m.IncomeCategories)
+	}
+	if len(m.Categories) != 1 || m.Categories[0].Category != "Food" {
+		t.Fatalf("Expense Categories = %+v", m.Categories)
+	}
+}
+
+func TestExportCSVEscaping(t *testing.T) {
+	d := openTestDB(t, "csv.db")
+	_, err := d.AddTransaction(models.Transaction{
+		Date:    "2026-10-01",
+		Type:    models.TypeExpense,
+		Benf:    `Cafe "Noor", Ltd`,
+		ExpCat:  "Food & Dining",
+		Amount:  125050,
+		Account: models.AccountCash,
+		Notes:   "Line 1\nLine 2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := d.ExportCSV()
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(raw)).ReadAll()
+	if err != nil {
+		t.Fatalf("csv parse failed: %v\n%s", err, raw)
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d csv rows, want 2", len(records))
+	}
+	row := records[1]
+	if row[3] != `Cafe "Noor", Ltd` || row[5] != "1250.50" || row[7] != "Line 1\nLine 2" {
+		t.Errorf("unexpected csv row: %#v", row)
 	}
 }

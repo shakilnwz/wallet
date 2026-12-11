@@ -56,7 +56,7 @@ func runEventLoop(w *app.Window, walletUI *ui.App) error {
 			return e.Err
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			walletUI.Layout(gtx)
+			walletUI.Layout(gtx, e.Insets)
 			e.Frame(gtx.Ops)
 		}
 	}

@@ -48,11 +48,12 @@ type CategoryBreakdown struct {
 }
 
 type MonthlySummary struct {
-	Month      string              `json:"month"` // YYYY-MM
-	Income     int64               `json:"income"`
-	Expense    int64               `json:"expense"`
-	Balance    int64               `json:"balance"`
-	Categories []CategoryBreakdown `json:"categories"`
+	Month            string              `json:"month"` // YYYY-MM
+	Income           int64               `json:"income"`
+	Expense          int64               `json:"expense"`
+	Balance          int64               `json:"balance"`
+	Categories       []CategoryBreakdown `json:"categories"`
+	IncomeCategories []CategoryBreakdown `json:"income_categories,omitempty"`
 }
 
 type SyncStats struct {

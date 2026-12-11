@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/csv"
 	"fmt"
 	"log"
 	"math"
@@ -79,6 +80,32 @@ func (d *DB) Close() error {
 
 func (d *DB) DeviceID() string {
 	return d.deviceID
+}
+
+// GetMeta retrieves an application metadata value by key, returning ("", nil)
+// if the key is not set.
+func (d *DB) GetMeta(key string) (string, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	var val string
+	err := d.db.QueryRow("SELECT value FROM meta WHERE key = ?", key).Scan(&val)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return val, nil
+}
+
+// SetMeta stores an application metadata value by key.
+func (d *DB) SetMeta(key, value string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	_, err := d.db.Exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value)
+	return err
 }
 
 // migrations[i] upgrades the schema from version i to i+1. Append only; never
@@ -433,14 +460,35 @@ func (d *DB) GetMonthlySummary(month string) (*models.MonthlySummary, error) {
 		return nil, err
 	}
 
+	expenseCats, err := d.categoryBreakdown(models.TypeExpense, month, accSummary.TotalExpense)
+	if err != nil {
+		return nil, err
+	}
+	incomeCats, err := d.categoryBreakdown(models.TypeIncome, month, accSummary.TotalIncome)
+	if err != nil {
+		return nil, err
+	}
+
+	return &models.MonthlySummary{
+		Month:            month,
+		Income:           accSummary.TotalIncome,
+		Expense:          accSummary.TotalExpense,
+		Balance:          accSummary.TotalBalance,
+		Categories:       expenseCats,
+		IncomeCategories: incomeCats,
+	}, nil
+}
+
+func (d *DB) categoryBreakdown(typ models.TransactionType, month string, total int64) ([]models.CategoryBreakdown, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
-	clause, args := monthClause(month)
+	clause, clauseArgs := monthClause(month)
+	args := append([]any{string(typ)}, clauseArgs...)
 	query := `
 	SELECT exp_cat, SUM(amount_paisa) as total
 	FROM transactions
-	WHERE deleted_at IS NULL AND type = 'expense'` + clause + `
+	WHERE deleted_at IS NULL AND type = ?` + clause + `
 	GROUP BY exp_cat
 	ORDER BY total DESC
 	`
@@ -459,8 +507,8 @@ func (d *DB) GetMonthlySummary(month string) (*models.MonthlySummary, error) {
 			return nil, err
 		}
 		pct := 0.0
-		if accSummary.TotalExpense > 0 {
-			pct = math.Round(float64(amount)/float64(accSummary.TotalExpense)*1000) / 10
+		if total > 0 {
+			pct = math.Round(float64(amount)/float64(total)*1000) / 10
 		}
 		categories = append(categories, models.CategoryBreakdown{
 			Category:   cat,
@@ -471,14 +519,7 @@ func (d *DB) GetMonthlySummary(month string) (*models.MonthlySummary, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
-	return &models.MonthlySummary{
-		Month:      month,
-		Income:     accSummary.TotalIncome,
-		Expense:    accSummary.TotalExpense,
-		Balance:    accSummary.TotalBalance,
-		Categories: categories,
-	}, nil
+	return categories, nil
 }
 
 func (d *DB) GetAvailableMonths() ([]string, error) {
@@ -665,6 +706,15 @@ func (d *DB) ImportAndMergeSyncPackage(pkg *models.SyncPackage) (inserted, updat
 	return inserted, updated, skipped, err
 }
 
+func formatPaisaDecimal(paisa int64) string {
+	sign := ""
+	if paisa < 0 {
+		sign = "-"
+		paisa = -paisa
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, paisa/100, paisa%100)
+}
+
 func (d *DB) ExportCSV() (string, error) {
 	txs, err := d.GetTransactions(QueryFilter{})
 	if err != nil {
@@ -672,14 +722,27 @@ func (d *DB) ExportCSV() (string, error) {
 	}
 
 	var sb strings.Builder
-	sb.WriteString("id,date,type,beneficiary,category,amount,account,notes\n")
+	w := csv.NewWriter(&sb)
+	if err := w.Write([]string{"id", "date", "type", "beneficiary", "category", "amount", "account", "notes"}); err != nil {
+		return "", err
+	}
 	for _, t := range txs {
-		benf := strings.ReplaceAll(t.Benf, `"`, `""`)
-		cat := strings.ReplaceAll(t.ExpCat, `"`, `""`)
-		notes := strings.ReplaceAll(t.Notes, `"`, `""`)
-		sb.WriteString(fmt.Sprintf("%s,%s,%s,\"%s\",\"%s\",%d.%02d,%s,\"%s\"\n",
-			t.ID, t.Date, t.Type, benf, cat, t.Amount/100, t.Amount%100, t.Account, notes,
-		))
+		if err := w.Write([]string{
+			t.ID,
+			t.Date,
+			string(t.Type),
+			t.Benf,
+			t.ExpCat,
+			formatPaisaDecimal(t.Amount),
+			string(t.Account),
+			t.Notes,
+		}); err != nil {
+			return "", err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return "", err
 	}
 	return sb.String(), nil
 }
