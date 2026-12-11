@@ -107,7 +107,12 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk dist/wallet-android.apk
           rm -f "$RUNNER_TEMP/release.p12"
 
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/wallet-android.apk
+          CERTS="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/wallet-android.apk)"
+          echo "$CERTS"
+          if echo "$CERTS" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with a debug certificate; refusing to publish"
+            exit 1
+          fi
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
@@ -148,12 +153,14 @@ jobs:
         run: |
           mkdir -p dist
 
+          LDFLAGS="-s -w -X github.com/shakilnwz/wallet/ui/components.AppVersion=${RELEASE_TAG}"
+
           # 1. Linux x86_64
-          CGO_CFLAGS="-I$(pwd)/include" go build -ldflags="-s -w" -o dist/wallet-linux-amd64 ./cmd/wallet
+          CGO_CFLAGS="-I$(pwd)/include" go build -ldflags="$LDFLAGS" -o dist/wallet-linux-amd64 ./cmd/wallet
           tar -czf dist/wallet-linux-amd64.tar.gz -C dist wallet-linux-amd64
 
           # 2. Windows x86_64
-          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o dist/wallet-windows-amd64.exe ./cmd/wallet
+          GOOS=windows GOARCH=amd64 go build -ldflags="$LDFLAGS -H=windowsgui" -o dist/wallet-windows-amd64.exe ./cmd/wallet
           zip -j -q dist/wallet-windows-amd64.zip dist/wallet-windows-amd64.exe
 
       - name: Upload Desktop artifacts

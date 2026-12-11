@@ -1,3 +1,4 @@
+import org.gradle.api.GradleException
 import java.io.File
 import java.security.KeyStore
 
@@ -15,7 +16,8 @@ val walletVersionCode: Int =
     (project.findProperty("walletVersionCode") as? String)?.toIntOrNull() ?: 10000
 
 val homeDir: String = System.getProperty("user.home") ?: ""
-val keystorePath: String = System.getenv("WALLET_KEYSTORE")
+val explicitKeystoreEnv: String? = System.getenv("WALLET_KEYSTORE")?.takeIf { it.isNotBlank() }
+val keystorePath: String = explicitKeystoreEnv
     ?: "$homeDir/.local/share/wallet-signing/wallet-release.p12"
 val keystoreFile = File(keystorePath)
 val keystorePassword: String = System.getenv("WALLET_KEYSTORE_PASS")
@@ -27,23 +29,36 @@ val keystorePassword: String = System.getenv("WALLET_KEYSTORE_PASS")
         if (passFile.isFile) passFile.readText().trim() else ""
     }
 
-fun resolvePkcs12Alias(file: File, pass: String): String? {
+data class ReleaseKeyInfo(val alias: String, val storeType: String)
+
+fun loadReleaseKeyInfo(file: File, pass: String): ReleaseKeyInfo {
+    val ks = KeyStore.getInstance(file, pass.toCharArray())
     val explicit = System.getenv("WALLET_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-    if (explicit != null) return explicit
-    return runCatching {
-        val ks = KeyStore.getInstance("PKCS12")
-        file.inputStream().use { ks.load(it, pass.toCharArray()) }
+    val alias = explicit ?: run {
         val aliases = ks.aliases()
-        if (aliases.hasMoreElements()) aliases.nextElement() else null
-    }.getOrNull()
+        if (aliases.hasMoreElements()) aliases.nextElement()
+        else throw GradleException("Release keystore ${file.absolutePath} contains no key aliases")
+    }
+    return ReleaseKeyInfo(alias = alias, storeType = ks.type)
 }
 
-val releaseKeyAlias: String? =
-    if (keystoreFile.isFile && keystorePassword.isNotEmpty()) {
-        resolvePkcs12Alias(keystoreFile, keystorePassword)
-    } else {
-        null
+val releaseKeyInfo: ReleaseKeyInfo? = if (explicitKeystoreEnv != null) {
+    if (!keystoreFile.isFile) {
+        throw GradleException("WALLET_KEYSTORE is set to $keystorePath, but the file does not exist")
     }
+    if (keystorePassword.isEmpty()) {
+        throw GradleException("WALLET_KEYSTORE is set, but no keystore password was provided")
+    }
+    try {
+        loadReleaseKeyInfo(keystoreFile, keystorePassword)
+    } catch (e: Exception) {
+        throw GradleException("Failed to load WALLET_KEYSTORE ($keystorePath): ${e.message}", e)
+    }
+} else if (keystoreFile.isFile && keystorePassword.isNotEmpty()) {
+    runCatching { loadReleaseKeyInfo(keystoreFile, keystorePassword) }.getOrNull()
+} else {
+    null
+}
 
 android {
     namespace = "com.shakilnwz.wallet"
@@ -60,13 +75,13 @@ android {
     }
 
     signingConfigs {
-        if (keystoreFile.isFile && keystorePassword.isNotEmpty() && releaseKeyAlias != null) {
+        if (releaseKeyInfo != null) {
             create("release") {
                 storeFile = keystoreFile
                 storePassword = keystorePassword
-                keyAlias = releaseKeyAlias
+                keyAlias = releaseKeyInfo.alias
                 keyPassword = keystorePassword
-                storeType = "PKCS12"
+                storeType = releaseKeyInfo.storeType
             }
         }
     }

@@ -4,11 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal wallet card + currency mark inside 66dp safe zone -->
+    <!-- Angled cards peeking from top -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M34,36h38c3.31,0 6,2.69 6,6v5h-14c-3.87,0 -7,3.13 -7,7s3.13,7 7,7h14v5c0,3.31 -2.69,6 -6,6H34c-3.31,0 -6,-2.69 -6,-6V42C28,38.69 30.69,36 34,36zM64,51h14v6H64c-1.66,0 -3,-1.34 -3,-3S62.34,51 64,51zM64,52.5c-0.83,0 -1.5,0.67 -1.5,1.5s0.67,1.5 1.5,1.5s1.5,-0.67 1.5,-1.5S64.83,52.5 64,52.5z" />
+        android:pathData="M40,42.2 L61.2,32.5 A2.1,2.1 0 0 1 63.0,36.3 L48.5,42.2 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M42,45h4v18h-4zM38,49h12v3.5H38z" />
+        android:pathData="M51.5,42.2 L67.2,37.2 A1.8,1.8 0 0 1 69.5,38.9 V42.2 Z" />
+    <!-- Compact wallet body + clasp tab with negative-space gap & dot -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M38,44 H70 A5,5 0 0 1 75,49 V53.5 H68.5 A6.5,6.5 0 0 0 68.5,66.5 H75 V71 A5,5 0 0 1 70,76 H38 A5,5 0 0 1 33,71 V49 A5,5 0 0 1 38,44 Z M68.5,55.3 H75 V64.7 H68.5 A4.7,4.7 0 0 1 68.5,55.3 Z M68.5,58 A2,2 0 1 0 68.5,62 A2,2 0 1 0 68.5,58 Z" />
 </vector>
